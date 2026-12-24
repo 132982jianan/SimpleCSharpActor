@@ -62,4 +62,4 @@ cd server/insight_web && npm install && npm run dev
 
 ## 架构文档
 
-- [01_SimpleCSharpActor框架与经典五子棋架构设计.md](biz/01_SimpleCSharpActor框架与经典五子棋架构设计.md)
+- [01_SimpleCSharpActor框架与经典五子棋架构设计.md](server/biz/01_SimpleCSharpActor框架与经典五子棋架构设计.md)

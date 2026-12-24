@@ -1,6 +1,6 @@
 # SimpleCSharpActor 研发与编码规范
 
-本文件沉淀自 [01_SimpleCSharpActor框架与经典五子棋架构设计.md](biz/01_SimpleCSharpActor框架与经典五子棋架构设计.md) 与代码评审共识，所有新增或修改的 C# 服务端代码均须严格遵守：
+本文件沉淀自 [01_SimpleCSharpActor框架与经典五子棋架构设计.md](server/biz/01_SimpleCSharpActor框架与经典五子棋架构设计.md) 与代码评审共识，所有新增或修改的 C# 服务端代码均须严格遵守：
 
 ## 1. 严格领域分层（严禁跨层调用）
 

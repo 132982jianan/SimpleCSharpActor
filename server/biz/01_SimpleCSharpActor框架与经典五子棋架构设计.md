@@ -93,8 +93,6 @@
 ```text
 SimpleCSharpActor/
 ├── AGENTS.md                                      # 后续落地后的研发与编码规范（由本共识演进）
-├── biz/
-│   └── 01_SimpleCSharpActor框架与经典五子棋架构设计.md  # 本文档
 ├── excel/                                         # Luban 4.11.0 策划配置表目录
 │   ├── luban.conf                                 # server(cs-dotnet-json) / client(typescript-json) / all
 │   ├── Defines/builtin.xml                        # 内置类型定义
@@ -119,6 +117,8 @@ SimpleCSharpActor/
 │   │   └── gomoku_room_rpc.proto                  # Room 节点五子棋 RPC（建房、重连、离线、落子、认输、求和、房聊）
 │   └── 导出协议.bat                                # 导出 protobuf/client/*.proto 为静态 TS/JS 至 client_vue/src/proto/
 ├── server/                                        # .NET 8 多项目 Solution（8 项目，Common 为唯一公共父工程）
+│   ├── biz/
+│   │   └── 01_SimpleCSharpActor框架与经典五子棋架构设计.md  # 本文档
 │   ├── SimpleCSharpActor.sln                      # 解决方案入口
 │   ├── Directory.Build.props                      # 统一 TargetFramework=net8.0、Nullable=enable、ImplicitUsings、编码告警策略
 │   ├── Directory.Packages.props                   # 集中式 NuGet 包版本管理（Central Package Management）
