@@ -1,0 +1,161 @@
+syntax = "proto3";
+
+package rpc;
+
+import "msgId.proto";
+import "login.proto";
+
+// ==================== 通用内部应答 ====================
+
+// Actor 内部通用确认回执
+message ActorAnswer {
+  bool ok = 1; // 是否处理成功
+}
+
+// ==================== SessionActor 内部协议 ====================
+
+// WebSocket RSA/AES 握手完成，连接发送句柄随本地 Actor 初始状态绑定
+message SessionConnectedAsk {
+}
+
+// 客户端业务消息投递至 SessionActor
+message SessionClientMsgAsk {
+  proto.MsgId msgId = 1; // 客户端消息 ID
+  bytes body = 2;        // 客户端消息体二进制数据
+}
+
+// 本节点应用了 GM 调时，通知会话读取最新逻辑时间并推送
+message SessionSyncGameTimeAsk {
+}
+
+// WebSocket 连接断开通知 SessionActor
+message SessionDisconnectedAsk {
+  string reason = 1; // 断开原因说明
+}
+
+// Game 节点停服时广播关闭全部 SessionActor
+message SessionShutdownAsk {
+  string reason = 1; // 关闭原因说明
+}
+
+// 向指定 SessionActor 推送客户端下行消息
+message SessionPushAsk {
+  int64 sessionId = 1;   // 目标 SessionActor 会话唯一标识
+  proto.MsgId msgId = 2; // 业务消息 ID
+  bytes body = 3;        // 业务消息序列化后的二进制数据
+  string accountId = 4;  // 关联账号 ID（未登录为空）
+  int64 playerId = 5;    // 关联角色 ID（未登录为 0）
+}
+message SessionPushAnswer {
+  bool ok = 1; // 是否成功投递到 SessionActor 邮箱
+}
+
+// 踢出客户端连接会话
+message SessionKickAsk {
+  int64 sessionId = 1;           // 目标 SessionActor 会话唯一标识
+  proto.LogoutReason reason = 2; // 踢出/登出原因枚举
+  string message = 3;            // 踢出提示文案
+}
+message SessionKickAnswer {
+  bool ok = 1; // 是否成功执行踢出操作
+}
+
+// ==================== AccountActor / PlayerActor 内部协议 ====================
+
+// 账号登录占位请求（本机 SessionActor -> AccountActor）
+message AccountLoginAsk {
+  string accountId = 1; // 账号唯一 ID（格式：{loginType}_{loginName}）
+  string loginName = 2; // 玩家原始登录名
+  int64 sessionId = 3;  // 来源 SessionActor 会话 ID
+}
+message AccountLoginAnswer {
+  bool ok = 1;           // 登录占位是否成功
+  int32 errorCode = 2;   // 失败时的 ErrorCode 数值
+  string message = 3;    // 失败时的提示说明
+}
+
+// 账号登出/断线通知
+message AccountLogoutAsk {
+  string accountId = 1;          // 账号唯一 ID
+  int64 sessionId = 2;           // 断开连接的 SessionActor 会话 ID
+  proto.LogoutReason reason = 3; // 下线原因
+}
+message AccountLogoutAnswer {
+  bool ok = 1; // 是否已受理登出通知
+}
+
+// 账号阶段客户端业务消息转发
+message AccountClientMsgAsk {
+  string accountId = 1;  // 来源账号唯一 ID
+  int64 sessionId = 2;   // 来源 SessionActor 会话 ID
+  proto.MsgId msgId = 3; // 客户端消息 ID
+  bytes body = 4;        // 客户端消息体二进制数据
+}
+message AccountClientMsgAnswer {
+  bool ok = 1; // 是否成功转发
+}
+
+// SessionActor 收到已登录连接的心跳后通知 AccountActor 转发至在线 PlayerActor
+message AccountHeartbeatAsk {
+  int64 sessionId = 1; // 来源 SessionActor 会话 ID
+}
+
+// 逻辑日期变化，唤醒在线玩家在自己的邮箱内检查业务日
+message PlayerCheckDayAsk {
+}
+
+// AccountActor 将客户端心跳转发至 PlayerActor，驱动分钟级心跳检测
+message PlayerHeartbeatAsk {
+}
+
+// Game 定时任务通知 PlayerActor 检查是否需要脏存盘，不创建离线 Actor
+message PlayerSaveProfileAsk {
+}
+
+// AccountActor 触发 PlayerActor 登录与上线初始化
+message PlayerLoginAsk {
+  string accountId = 1; // 账号唯一 ID
+  string loginName = 2; // 玩家登录名
+  int64 sessionId = 3;  // 来源 SessionActor 会话 ID
+  int32 sectorId = 4;   // 选择的区服编号
+}
+
+// AccountActor 通知 PlayerActor 登出下线
+message PlayerLogoutAsk {
+  int64 sessionId = 1;           // 关联 SessionActor 会话 ID
+  proto.LogoutReason reason = 2; // 登出原因枚举
+}
+
+// AccountActor 将客户端上行业务消息转发至 PlayerActor
+message PlayerClientMsgAsk {
+  int64 sessionId = 1;   // 来源 SessionActor 会话 ID
+  proto.MsgId msgId = 2; // 客户端消息 ID
+  bytes body = 3;        // 客户端消息体二进制数据
+}
+
+// ==================== 经典五子棋内部协议 ====================
+
+// Room 节点停服时广播关闭全部 GomokuRoomActor
+message GomokuRoomShutdownAsk {
+  string reason = 1; // 关闭原因说明
+}
+
+// Center 登记新建五子棋对局房间路由索引
+message GomokuRoomMgrRegisterAsk {
+  int64 roomId = 1;             // 房间唯一 ID
+  int32 roomNodeId = 2;         // 承载该房间的 Room 节点 ID
+  repeated int64 playerIds = 3; // 对局双方玩家 ID 列表
+}
+message GomokuRoomMgrRegisterAnswer {
+  bool ok = 1; // 是否登记成功
+}
+
+// Center 查询玩家当前活跃五子棋房间路由
+message GomokuRoomMgrQueryPlayerAsk {
+  int64 playerId = 1; // 待查询玩家 ID
+}
+message GomokuRoomMgrQueryPlayerAnswer {
+  bool inRoom = 1;      // 玩家是否在未结束五子棋房间中
+  int64 roomId = 2;     // 所在五子棋房间 ID（无房间为 0）
+  int32 roomNodeId = 3; // 所在 Room 节点 ID（无房间为 0）
+}

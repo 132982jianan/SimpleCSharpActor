@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+package proto;
+
+// 客户端与服务端通信消息 ID（本文件仅包含 enum MsgId；Req 为奇数，Resp 和 Push 为偶数）
+enum MsgId {
+  MsgNone = 0; // 无效消息占位
+
+  // ==================== 登录与会话 (100~199) ====================
+  MsgHeartBeatReq = 101;     // 心跳请求
+  MsgHeartBeatResp = 102;    // 心跳响应
+  MsgAccountLoginReq = 103;  // 账号登录请求
+  MsgAccountLoginResp = 104; // 账号登录响应
+  MsgSectorListReq = 105;    // 获取区服列表请求
+  MsgSectorListResp = 106;   // 获取区服列表响应
+  MsgPlayerLoginReq = 107;   // 选服进入游戏请求
+  MsgPlayerLoginResp = 108;  // 选服进入游戏响应
+
+  MsgAccountFailPush = 150;       // 账号登录失败推送
+  MsgAccountLogoutPush = 152;     // 账号登出或互踢推送
+  MsgPlayerLoginFinishPush = 154; // 角色登录完成推送
+  MsgPlayerInfoPush = 156;        // 玩家信息变动同步推送
+  MsgGameTimeSyncPush = 158;      // GM 调时同步推送
+  MsgPlayerDayChangedPush = 162;  // 玩家业务日期变化推送
+
+  // ==================== 五子棋匹配与对局 (200~399) ====================
+  MsgGomokuMatchStartReq = 201;   // 开始五子棋快速匹配请求
+  MsgGomokuMatchStartResp = 202;  // 开始五子棋快速匹配响应
+  MsgGomokuMatchCancelReq = 203;  // 取消五子棋快速匹配请求
+  MsgGomokuMatchCancelResp = 204; // 取消五子棋快速匹配响应
+
+  MsgGomokuMatchSuccessPush = 250; // 五子棋匹配成功推送
+
+  MsgGomokuMoveReq = 301;         // 五子棋落子请求
+  MsgGomokuMoveResp = 302;        // 五子棋落子响应
+  MsgGomokuResignReq = 303;       // 五子棋认输请求
+  MsgGomokuResignResp = 304;      // 五子棋认输响应
+  MsgGomokuDrawOfferReq = 305;    // 五子棋发起求和请求
+  MsgGomokuDrawOfferResp = 306;   // 五子棋发起求和响应
+  MsgGomokuDrawRespondReq = 307;  // 五子棋回应求和请求
+  MsgGomokuDrawRespondResp = 308; // 五子棋回应求和响应
+
+  MsgGomokuRoomSnapshotPush = 350; // 五子棋全量房间快照推送
+  MsgGomokuMovePush = 352;         // 五子棋落子广播推送
+  MsgGomokuDrawOfferPush = 354;    // 收到对手求和推送
+  MsgGomokuDrawResultPush = 356;   // 求和结果推送
+  MsgGomokuGameOverPush = 358;     // 五子棋对局结束结算推送
+  MsgGomokuPlayerStatusPush = 360; // 五子棋对手在线状态变更推送
+
+  // ==================== 房间聊天系统 (400~499) ====================
+  MsgChatSendReq = 401;     // 发送房间聊天请求
+  MsgChatSendResp = 402;    // 发送房间聊天响应
+  MsgChatHistoryReq = 403;  // 获取房间历史聊天记录请求
+  MsgChatHistoryResp = 404; // 获取房间历史聊天记录响应
+
+  MsgChatMessagePush = 450; // 新房间聊天消息推送
+
+  // ==================== 排行榜系统 (700~799) ====================
+  MsgRankListReq = 701;  // 获取排行榜请求（积分榜 / 豆子榜）
+  MsgRankListResp = 702; // 获取排行榜响应
+
+  // ==================== 商城系统 (800~899) ====================
+  MsgShopListReq = 801;   // 查询商城货架请求
+  MsgShopListResp = 802;  // 商城商品与玩家当日额度响应
+  MsgShopBuyReq = 803;    // 免费领豆或模拟购豆请求
+  MsgShopBuyResp = 804;   // 购买结果响应
+  MsgShopShelfPush = 850; // 同步商城商品与今日额度推送
+
+  // ==================== 五子棋对局历史与回放 (900~999) ====================
+  MsgGomokuReplayListReq = 901;  // 五子棋 72h 历史列表请求
+  MsgGomokuReplayListResp = 902; // 五子棋 72h 历史列表响应
+  MsgGomokuReplayPlayReq = 903;  // 五子棋完整棋谱请求
+  MsgGomokuReplayPlayResp = 904; // 五子棋完整棋谱响应
+}

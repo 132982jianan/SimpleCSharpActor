@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package proto;
+
+//////////下面是一些结构//////////
+
+// 统一业务错误码（无通用 MsgErrorPush，错误码统一通过对应 Resp.code 返回）
+enum ErrorCode {
+  ErrOk = 0;           // 成功
+  ErrUnknown = 1;      // 未知错误
+  ErrInvalidParam = 2; // 请求参数非法
+  ErrNotLoggedIn = 3;  // 玩家尚未登录
+  ErrServerBusy = 4;   // 服务繁忙或节点不可用
+
+  // ==================== 登录相关 (100~199) ====================
+  LoginAlreadyLogin = 100;   // 账号已在其他设备登录（已触发旧连接互踢，请重新登录）
+  LoginInvalidAccount = 101; // 登录账号名不合法
+  LoginSectorNotFound = 102; // 目标区服不存在
+
+  // ==================== 经济与匹配 (200~299) ====================
+  BeanNotEnough = 200;       // 豆子余额不足
+  MatchAlreadyInQueue = 201; // 玩家已在匹配队列中
+  MatchNotInQueue = 202;     // 玩家当前不在匹配队列中
+  MatchAlreadyInRoom = 203;  // 玩家当前正在对局房间中
+
+  // ==================== 经典五子棋 (300~399) ====================
+  GomokuRoomNotFound = 300;       // 五子棋房间不存在或已结束
+  GomokuNotYourTurn = 301;        // 当前尚未轮到己方落子
+  GomokuCellOccupied = 302;       // 目标棋格已有棋子
+  GomokuOutOfBounds = 303;        // 落子坐标超出 0~14 棋盘范围
+  GomokuAlreadyFinished = 304;    // 对局已经结束
+  GomokuDrawAlreadyPending = 305; // 已有待处理的求和申请
+  GomokuDrawNoPending = 306;      // 当前没有待处理的求和申请
+
+  // ==================== 房间聊天 (400~499) ====================
+  ChatEmptyContent = 400; // 聊天内容不能为空
+  ChatTooLong = 401;      // 聊天内容超过长度限制
+  ChatNotInRoom = 403;    // 未在房间内无法在房间频道发言
+
+  // ==================== 商城系统 (800~899) ====================
+  ShopDailyLimit = 800;   // 当日限购已用完
+  ShopOfferChanged = 801; // 商品、日期或购买次数已变化
+
+  // ==================== 五子棋对局回放 (900~999) ====================
+  GomokuReplayUnavailable = 900; // 棋谱已过期、不存在或当前玩家无权查看
+}

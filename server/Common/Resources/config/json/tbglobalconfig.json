@@ -1,0 +1,18 @@
+[
+  {
+    "initBeans": 1000,
+    "initScore": 1000,
+    "matchEntryFee": 50,
+    "winRewardBeans": 0,
+    "drawRefundBeans": 0,
+    "scoreWinDelta": 10,
+    "scoreLoseDelta": -10,
+    "scoreDrawDelta": 0,
+    "boardSize": 15,
+    "replayRetentionHours": 72,
+    "chatHistoryLimit": 50,
+    "chatMaxContentLen": 200,
+    "defaultSectorId": 1,
+    "defaultSectorName": "1服"
+  }
+]

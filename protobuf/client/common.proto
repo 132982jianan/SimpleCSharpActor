@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package proto;
+
+import "msgId.proto";
+
+//////////下面是一些结构//////////
+
+// 顶层客户端通信包体
+message ClientMsg {
+  MsgId msgId = 1; // 消息 ID
+  bytes body = 2;  // 业务消息序列化后的二进制内容
+}
+
+// 登录方式
+enum LoginType {
+  LoginUnknown = 0; // 未知登录方式
+  LoginDebug = 1;   // 调试登录（直接通过 loginName 生成账号）
+}
+
+// 玩家头像配置
+message HeadProfile {
+  int32 avatarId = 1; // 头像资源 ID
+  int32 frameId = 2;  // 头像框资源 ID
+}
+
+// 玩家简要信息（大厅/对局通用）
+message PlayerBrief {
+  int64 playerId = 1;               // 玩家唯一 ID
+  string nickname = 2;              // 玩家昵称
+  int32 score = 3;                  // 玩家当前竞技积分
+  int64 beans = 4;                  // 玩家当前豆子余额
+  bool online = 5;                  // 是否在线
+  HeadProfile head = 6;             // 头像配置信息
+  GomokuStatsBrief gomokuStats = 7; // 五子棋战绩摘要
+  int32 sectorId = 8;               // 当前归属区服 ID
+}
+
+// 经典五子棋个人战绩摘要
+message GomokuStatsBrief {
+  int32 wins = 1;   // 五子棋累计胜场数
+  int32 losses = 2; // 五子棋累计负场数
+  int32 draws = 3;  // 五子棋累计平局数
+}
+
+// 区服信息
+message SectorInfo {
+  int32 sectorId = 1;      // 区服 ID
+  string sectorName = 2;   // 区服名称
+  int32 status = 3;        // 区服状态（1=流畅 2=拥挤 3=维护）
+  bool hasRole = 4;        // 当前账号是否已在此区服拥有角色
+  string roleNickname = 5; // 已有角色昵称（无角色为空）
+}

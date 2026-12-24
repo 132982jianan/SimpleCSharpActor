@@ -1,0 +1,22 @@
+# Build outputs
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+
+# Deploy runtime data & secrets
+deploy/data/
+deploy/logs/
+logs/
+*.log
+
+# Temp
+excel/.tmp_*
