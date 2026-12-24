@@ -64,8 +64,10 @@ if "%SKIP_BUILD%"=="1" (
     docker run --rm ^
         -e DOTNET_CLI_TELEMETRY_OPTOUT=1 ^
         -e DOTNET_NOLOGO=1 ^
+        -e DOCKER_BUILD_ARTIFACTS_DIR=/tmp/dotnet_artifacts ^
         -v "%ROOT_DIR%:/workspace" ^
         -v simple_csharp_actor_nuget_cache:/root/.nuget/packages ^
+        -v simple_csharp_actor_docker_artifacts:/tmp/dotnet_artifacts ^
         -w /workspace/server ^
         "%DOTNET_BUILDER_IMAGE%" ^
         bash -c "set -e; dotnet publish Server/Server.csproj -c Release -o /tmp/pub_server --nologo && dotnet publish Robot/Robot.csproj -c Release -o /tmp/pub_robot --nologo && rm -rf /workspace/deploy/data/gameserver/app/* /workspace/deploy/data/gameserver/robot/* && cp -a /tmp/pub_server/. /workspace/deploy/data/gameserver/app/ && cp -a /tmp/pub_robot/. /workspace/deploy/data/gameserver/robot/"
