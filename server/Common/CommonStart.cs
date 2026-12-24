@@ -135,7 +135,8 @@ public static class CommonStart
             await _lifecycle.ShutdownAsync();
         }
 
-        // 5. 释放出站连接池与基础设施客户端
+        // 5. 排空跨节点异步 Post 通道并释放出站连接池与基础设施客户端
+        await Cluster.Global.ShutdownAsync();
         NodeSubscriber.Global.Dispose();
         if (RedisManager.TryGlobal is { } redisManager)
         {
