@@ -1,52 +1,28 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
-using System.Threading.Channels;
 using Common.Context;
 using Common.Log;
 using Google.Protobuf;
-using Serilog;
 
 namespace Common.Actor;
 
-/// <summary>
-/// 同类 Actor 实例注册表与消息分发器（C# 等价一 Actor 一虚拟线程实现）：
-/// - 每个活跃 Actor 独占 1 个常驻 async Task 消费循环 + Unbounded Channel（SingleReader = true）；
-/// - 协作式调度在 .NET ThreadPool 上多路复用，零 OS 线程绑定、单 Actor 内部零锁串行；
-/// - 内置同 ID 自调用死锁防呆、停服邮箱排空与引用精确移除防竞态。
-/// </summary>
+/*
+ 功能：同类 Actor 实例注册表与消息分发器（对标 Kotlin ActorGroup.kt）：
+ 负责 Actor 实例注册/移除、Ask/Answer 处理器注册校验、自调用死锁检测与广播/优雅停服排空；
+ 每个 Actor 自身的邮箱与常驻消费主循环完全封装在 Actor<TId, TState> 内部。
+ */
 public sealed class ActorGroup<TId, TState>
     where TId : notnull, IActorId
     where TState : class, IActorState
 {
-    private delegate Task<IMessage> ErasedHandler(ActorContext<TId, TState> actorContext, IMessage askMessage, bool spawning);
+    internal delegate Task<IMessage> ErasedHandler(Actor<TId, TState> actor, IMessage askMessage, bool spawning);
 
-    private sealed record RegisteredHandler(bool AllowSpawn, bool AllowRequest, string AskName, ErasedHandler Handler);
+    internal sealed record RegisteredHandler(bool AllowSpawn, bool AllowRequest, string AskName, ErasedHandler Handler);
 
-    private sealed class Envelope
-    {
-        public required Type AskType { get; init; }
-        public required string AskName { get; init; }
-        public required IMessage Payload { get; init; }
-        public required bool Spawning { get; init; }
-        public TaskCompletionSource<IMessage>? ReplyTcs { get; init; }
-    }
-
-    private sealed class ActorHandle
-    {
-        public required Channel<Envelope> Mailbox { get; init; }
-        public Task LoopTask { get; set; } = Task.CompletedTask;
-    }
-
-    private readonly ConcurrentDictionary<TId, ActorHandle> _actors = new();
+    private readonly ConcurrentDictionary<TId, Actor<TId, TState>> _actors = new();
     private readonly ConcurrentDictionary<Type, RegisteredHandler> _handlers = new();
     private readonly object _spawnGate = new();
-    private Func<TId, TState?, ActorContext<TId, TState>> _contextFactory = (actorId, initialState) => new ActorContext<TId, TState>(actorId, initialState);
+    private Func<TId, TState?, Actor<TId, TState>> _actorFactory = (actorId, actorState) => new Actor<TId, TState>(actorId, actorState);
     private int _shuttingDown;
-
-    public void SetContextFactory(Func<TId, TState?, ActorContext<TId, TState>> contextFactory)
-    {
-        _contextFactory = contextFactory;
-    }
 
     public int ActiveCount
     {
@@ -54,6 +30,21 @@ public sealed class ActorGroup<TId, TState>
         {
             return _actors.Count;
         }
+    }
+
+    public void SetActorFactory(Func<TId, TState?, Actor<TId, TState>> actorFactory)
+    {
+        _actorFactory = actorFactory;
+    }
+
+    internal bool TryGetHandler(Type askType, out RegisteredHandler registeredHandler)
+    {
+        return _handlers.TryGetValue(askType, out registeredHandler!);
+    }
+
+    internal void RemoveActor(TId actorId, Actor<TId, TState> actorInstance)
+    {
+        _actors.TryRemove(KeyValuePair.Create(actorId, actorInstance));
     }
 
     private static string AssertProtoNaming<TAsk, TAnswer>()
@@ -74,7 +65,7 @@ public sealed class ActorGroup<TId, TState>
     public void RegisterHandler<TAsk, TAnswer>(
         bool allowSpawn,
         bool allowRequest,
-        Func<ActorContext<TId, TState>, TAsk, bool, Task<TAnswer>> messageHandler)
+        Func<Actor<TId, TState>, TAsk, bool, Task<TAnswer>> messageHandler)
         where TAsk : class, IMessage
         where TAnswer : class, IMessage
     {
@@ -84,7 +75,10 @@ public sealed class ActorGroup<TId, TState>
             allowSpawn,
             allowRequest,
             askName,
-            async (actorContext, rawAskMessage, spawning) => await messageHandler(actorContext, (TAsk)rawAskMessage, spawning));
+            async (actor, rawAsk, spawning) =>
+            {
+                return await messageHandler(actor, (TAsk)rawAsk, spawning);
+            });
 
         if (!_handlers.TryAdd(askType, registeredHandler))
         {
@@ -92,7 +86,7 @@ public sealed class ActorGroup<TId, TState>
         }
     }
 
-    private static string ActorOrigin(TId actorId)
+    private static string FormatActorOrigin(TId actorId)
     {
         return $"{NodeContext.ProcessName}.{TId.ActorTypeName}({actorId})";
     }
@@ -114,22 +108,22 @@ public sealed class ActorGroup<TId, TState>
             return ActorErrorKind.InitialStateNotAllowed;
         }
 
-        // 快路径：Actor 已存在直接入箱
-        if (_actors.TryGetValue(actorId, out var existingHandle))
+        // 快路径：目标 Actor 已存在直接投递到其邮箱
+        if (_actors.TryGetValue(actorId, out var existingActor))
         {
             if (!registeredHandler.AllowRequest)
             {
                 return ActorErrorKind.AlreadyExists;
             }
-            var envelope = new Envelope
+            var requestEnvelope = new ActorEnvelope
             {
                 AskType = askType,
                 AskName = registeredHandler.AskName,
                 Payload = payload,
                 Spawning = false,
-                ReplyTcs = replyCompletionSource
+                ReplyCompletionSource = replyCompletionSource
             };
-            if (existingHandle.Mailbox.Writer.TryWrite(envelope))
+            if (existingActor.TryPost(requestEnvelope))
             {
                 return null;
             }
@@ -148,7 +142,7 @@ public sealed class ActorGroup<TId, TState>
             return ActorErrorKind.ShuttingDown;
         }
 
-        // 慢路径：受控创建新 Actor（防同一 ActorId 并发双建）
+        // 慢路径：受控创建新 Actor 并启动其独立主循环（杜绝同 ID 并发双建）
         lock (_spawnGate)
         {
             if (Volatile.Read(ref _shuttingDown) != 0)
@@ -156,122 +150,39 @@ public sealed class ActorGroup<TId, TState>
                 return ActorErrorKind.ShuttingDown;
             }
 
-            if (_actors.TryGetValue(actorId, out var currentHandle))
+            if (_actors.TryGetValue(actorId, out var currentActor))
             {
                 if (!registeredHandler.AllowRequest)
                 {
                     return ActorErrorKind.AlreadyExists;
                 }
-                var reuseEnvelope = new Envelope
+                var reuseEnvelope = new ActorEnvelope
                 {
                     AskType = askType,
                     AskName = registeredHandler.AskName,
                     Payload = payload,
                     Spawning = false,
-                    ReplyTcs = replyCompletionSource
+                    ReplyCompletionSource = replyCompletionSource
                 };
-                if (currentHandle.Mailbox.Writer.TryWrite(reuseEnvelope))
+                if (currentActor.TryPost(reuseEnvelope))
                 {
                     return null;
                 }
-                // 旧 handle 正在关闭且尚未从字典移除，强制覆盖为新实例
             }
 
-            var mailbox = Channel.CreateUnbounded<Envelope>(new UnboundedChannelOptions
-            {
-                SingleReader = true,
-                SingleWriter = false,
-                AllowSynchronousContinuations = false
-            });
-            var actorHandle = new ActorHandle { Mailbox = mailbox };
-
-            var firstEnvelope = new Envelope
+            var spawnedActor = _actorFactory(actorId, initialState);
+            var firstEnvelope = new ActorEnvelope
             {
                 AskType = askType,
                 AskName = registeredHandler.AskName,
                 Payload = payload,
                 Spawning = true,
-                ReplyTcs = replyCompletionSource
+                ReplyCompletionSource = replyCompletionSource
             };
-            mailbox.Writer.TryWrite(firstEnvelope);
 
-            _actors[actorId] = actorHandle;
-            actorHandle.LoopTask = Task.Run(() => RunActorLoopAsync(actorId, actorHandle, initialState));
+            _actors[actorId] = spawnedActor;
+            spawnedActor.Start(this, firstEnvelope);
             return null;
-        }
-    }
-
-    private async Task RunActorLoopAsync(TId actorId, ActorHandle actorHandle, TState? initialState)
-    {
-        var actorOrigin = ActorOrigin(actorId);
-        var actorContext = _contextFactory(actorId, initialState);
-        var mailboxReader = actorHandle.Mailbox.Reader;
-
-        using var originScope = CallOrigin.ScopeActor(actorOrigin, typeof(ActorGroup<TId, TState>), actorId);
-        try
-        {
-            await foreach (var envelope in mailboxReader.ReadAllAsync())
-            {
-                var stopwatch = Stopwatch.StartNew();
-                if (!_handlers.TryGetValue(envelope.AskType, out var registeredHandler))
-                {
-                    envelope.ReplyTcs?.TrySetException(new ActorException(ActorErrorKind.HandlerNotFound, $"未找到处理器: {envelope.AskName}"));
-                    continue;
-                }
-
-                try
-                {
-                    var answerMessage = await registeredHandler.Handler(actorContext, envelope.Payload, envelope.Spawning);
-                    stopwatch.Stop();
-                    if (stopwatch.ElapsedMilliseconds >= 50)
-                    {
-                        MsgLog.Actor(actorOrigin, envelope.AskName, stopwatch.ElapsedMilliseconds, true);
-                    }
-                    envelope.ReplyTcs?.TrySetResult(answerMessage);
-                }
-                catch (Exception exception)
-                {
-                    stopwatch.Stop();
-                    MsgLog.Actor(actorOrigin, envelope.AskName, stopwatch.ElapsedMilliseconds, false);
-                    if (envelope.ReplyTcs is not null)
-                    {
-                        envelope.ReplyTcs.TrySetException(new ActorException(ActorErrorKind.HandlerFailed, exception.Message, exception));
-                    }
-                    else
-                    {
-                        Serilog.Log.Error(exception, "Actor {Origin} 处理 post {Ask} 失败", actorOrigin, envelope.AskName);
-                    }
-                }
-
-                if (actorContext.IsClosing)
-                {
-                    break;
-                }
-            }
-        }
-        finally
-        {
-            // 按引用精确移除，避免误删同 ID 新生 Actor
-            _actors.TryRemove(KeyValuePair.Create(actorId, actorHandle));
-            actorHandle.Mailbox.Writer.TryComplete();
-
-            // 排空残留邮箱并通知等待方 NotFound，杜绝调用方永久挂起
-            while (mailboxReader.TryRead(out var pendingEnvelope))
-            {
-                pendingEnvelope.ReplyTcs?.TrySetException(new ActorException(ActorErrorKind.NotFound, $"Actor 已关闭: {actorOrigin}"));
-            }
-
-            foreach (var closeHook in actorContext.DrainCloseHooks())
-            {
-                try
-                {
-                    await closeHook();
-                }
-                catch (Exception exception)
-                {
-                    Serilog.Log.Error(exception, "Actor {Origin} 执行 OnClose 钩子失败", actorOrigin);
-                }
-            }
         }
     }
 
@@ -280,13 +191,13 @@ public sealed class ActorGroup<TId, TState>
         where TAnswer : class, IMessage
     {
         // 同 Actor 自调用死锁防呆检测
-        if (CallOrigin.CurrentActor is var (currentGroupType, currentActorId)
+        if (CallOrigin.CurrentActor is var (currentGroupType, currentId)
             && currentGroupType == typeof(ActorGroup<TId, TState>)
-            && EqualityComparer<TId>.Default.Equals((TId)currentActorId, actorId))
+            && EqualityComparer<TId>.Default.Equals((TId)currentId, actorId))
         {
             throw new ActorException(
                 ActorErrorKind.SelfCallDeadlock,
-                $"禁止在 Actor 内部 CallProtoAsync 自身（避免邮箱自死锁）: {ActorOrigin(actorId)} -> {typeof(TAsk).Name}");
+                $"禁止在 Actor 内部 CallProtoAsync 自身（避免邮箱自死锁）: {FormatActorOrigin(actorId)} -> {typeof(TAsk).Name}");
         }
 
         var replyCompletionSource = new TaskCompletionSource<IMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -298,14 +209,14 @@ public sealed class ActorGroup<TId, TState>
                 return null;
             }
             Serilog.Log.Warning("Actor CallProto 分发失败: target={Target}, ask={Ask}, err={Err}",
-                ActorOrigin(actorId), typeof(TAsk).Name, dispatchError);
+                FormatActorOrigin(actorId), typeof(TAsk).Name, dispatchError);
             return null;
         }
 
         try
         {
-            var resultMessage = await replyCompletionSource.Task;
-            return (TAnswer)resultMessage;
+            var answerMessage = await replyCompletionSource.Task;
+            return (TAnswer)answerMessage;
         }
         catch (ActorException actorException) when (actorException.Kind is ActorErrorKind.NotFound or ActorErrorKind.ShuttingDown)
         {
@@ -314,7 +225,7 @@ public sealed class ActorGroup<TId, TState>
         catch (Exception exception)
         {
             Serilog.Log.Error(exception, "Actor CallProto 执行失败: target={Target}, ask={Ask}",
-                ActorOrigin(actorId), typeof(TAsk).Name);
+                FormatActorOrigin(actorId), typeof(TAsk).Name);
             return null;
         }
     }
@@ -326,7 +237,7 @@ public sealed class ActorGroup<TId, TState>
         if (dispatchError is not null && dispatchError is not ActorErrorKind.NotFound and not ActorErrorKind.ShuttingDown)
         {
             Serilog.Log.Warning("Actor PostProto 投递失败: target={Target}, ask={Ask}, err={Err}",
-                ActorOrigin(actorId), typeof(TAsk).Name, dispatchError);
+                FormatActorOrigin(actorId), typeof(TAsk).Name, dispatchError);
         }
     }
 
@@ -341,15 +252,15 @@ public sealed class ActorGroup<TId, TState>
 
         foreach (var actorEntry in _actors)
         {
-            var envelope = new Envelope
+            var broadcastEnvelope = new ActorEnvelope
             {
                 AskType = typeof(TAsk),
                 AskName = registeredHandler.AskName,
                 Payload = askMessage.Clone(),
                 Spawning = false,
-                ReplyTcs = null
+                ReplyCompletionSource = null
             };
-            actorEntry.Value.Mailbox.Writer.TryWrite(envelope);
+            actorEntry.Value.TryPost(broadcastEnvelope);
         }
     }
 
@@ -357,32 +268,32 @@ public sealed class ActorGroup<TId, TState>
         where TAsk : class, IMessage<TAsk>
     {
         Interlocked.Exchange(ref _shuttingDown, 1);
-        var actorHandles = _actors.Values.ToList();
+        var activeActors = _actors.Values.ToList();
         if (_handlers.TryGetValue(typeof(TAsk), out var registeredHandler))
         {
-            foreach (var actorHandle in actorHandles)
+            foreach (var activeActor in activeActors)
             {
-                actorHandle.Mailbox.Writer.TryWrite(new Envelope
+                activeActor.TryPost(new ActorEnvelope
                 {
                     AskType = typeof(TAsk),
                     AskName = registeredHandler.AskName,
                     Payload = shutdownAsk.Clone(),
                     Spawning = false,
-                    ReplyTcs = null
+                    ReplyCompletionSource = null
                 });
             }
         }
         else
         {
-            foreach (var actorHandle in actorHandles)
+            foreach (var activeActor in activeActors)
             {
-                actorHandle.Mailbox.Writer.TryComplete();
+                activeActor.CompleteMailbox();
             }
         }
 
-        if (actorHandles.Count > 0)
+        if (activeActors.Count > 0)
         {
-            await Task.WhenAll(actorHandles.Select(actorHandle => actorHandle.LoopTask));
+            await Task.WhenAll(activeActors.Select(activeActor => activeActor.CompletedTask));
         }
     }
 }

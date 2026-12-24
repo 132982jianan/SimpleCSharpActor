@@ -7,7 +7,7 @@
 - `ActorHandler`、`ClientHandler`、`RpcImpl`、`Controller` **仅允许注入并调用领域根 `XxxService`**，严禁绕过 `XxxService` 直接注入或调用内部 `XxxManager` / `XxxProtoManager`。
 - 各节点启动类唯一为根目录 `XxxStart.cs`；各业务领域唯一对外服务入口为 `XxxService.cs`；所有下行 Protobuf 协议组装统一收口至 `XxxProtoManager.cs`。
 - 严格遵循**单文件单核心类型**（17 个客户端上行 Handler 独立成 17 个文件，由 `PlayerRequestRegistry` 按泛型 `TReq` 类名自动推导 `MsgId`，Handler 内严禁手写 `MsgId` 属性）。
-- `XxxActor.cs` 仅负责继承绑定 `ActorContext<XxxActorId, XxxActorState>` 与标准构造函数，不承载 `IdOf`/`Create` 等多余职责。
+- `XxxActor.cs` 仅负责继承绑定 `Actor<XxxActorId, XxxActorState>` 与标准构造函数，不承载 `IdOf`/`Create` 等多余职责。
 
 ## 2. Java 风格块体写法（禁止表达式体）
 

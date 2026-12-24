@@ -5,15 +5,15 @@ namespace Common.Actor;
 
 /// <summary>针对单个 ActorGroup 的消息注册构建器（支持强类型领域 Actor 子类，如 AccountActor / PlayerActor）</summary>
 public sealed class ActorBinder<TActor, TId, TState>
-    where TActor : ActorContext<TId, TState>
+    where TActor : Actor<TId, TState>
     where TId : notnull, IActorId
     where TState : class, IActorState
 {
-    private readonly ActorGroup<TId, TState> _group;
+    private readonly ActorGroup<TId, TState> _actorGroup;
 
     internal ActorBinder(ActorGroup<TId, TState> actorGroup)
     {
-        _group = actorGroup;
+        _actorGroup = actorGroup;
     }
 
     /// <summary>注册仅创建新 Actor 的消息处理器（已存在返回 null；允许携带初始状态）</summary>
@@ -21,9 +21,9 @@ public sealed class ActorBinder<TActor, TId, TState>
         where TAsk : class, IMessage
         where TAnswer : class, IMessage
     {
-        _group.RegisterHandler<TAsk, TAnswer>(true, false, (actorContext, askMessage, _) =>
+        _actorGroup.RegisterHandler<TAsk, TAnswer>(true, false, (actor, askMessage, _) =>
         {
-            return messageHandler((TActor)actorContext, askMessage);
+            return messageHandler((TActor)actor, askMessage);
         });
         return this;
     }
@@ -33,9 +33,9 @@ public sealed class ActorBinder<TActor, TId, TState>
         where TAsk : class, IMessage
         where TAnswer : class, IMessage
     {
-        _group.RegisterHandler<TAsk, TAnswer>(false, true, (actorContext, askMessage, _) =>
+        _actorGroup.RegisterHandler<TAsk, TAnswer>(false, true, (actor, askMessage, _) =>
         {
-            return messageHandler((TActor)actorContext, askMessage);
+            return messageHandler((TActor)actor, askMessage);
         });
         return this;
     }
@@ -45,9 +45,9 @@ public sealed class ActorBinder<TActor, TId, TState>
         where TAsk : class, IMessage
         where TAnswer : class, IMessage
     {
-        _group.RegisterHandler<TAsk, TAnswer>(true, true, (actorContext, askMessage, spawning) =>
+        _actorGroup.RegisterHandler<TAsk, TAnswer>(true, true, (actor, askMessage, spawning) =>
         {
-            return messageHandler((TActor)actorContext, askMessage, spawning);
+            return messageHandler((TActor)actor, askMessage, spawning);
         });
         return this;
     }
@@ -63,35 +63,35 @@ public sealed class ActorManager
         where TState : class, IActorState
     {
         var groupObject = _groups.GetOrAdd(typeof(TId), static _ => new ActorGroup<TId, TState>());
-        if (groupObject is ActorGroup<TId, TState> typedActorGroup)
+        if (groupObject is ActorGroup<TId, TState> typedGroup)
         {
-            return typedActorGroup;
+            return typedGroup;
         }
         throw new InvalidOperationException($"ActorGroup State 类型不匹配: Id={typeof(TId).Name}, State={typeof(TState).Name}");
     }
 
     /// <summary>返回绑定了具体领域 Actor 子类的消息注册器（显式建立 XxxActor ↔ XxxActorId ↔ XxxActorState 关系）</summary>
     public ActorBinder<TActor, TId, TState> Serve<TActor, TId, TState>()
-        where TActor : ActorContext<TId, TState>
+        where TActor : Actor<TId, TState>
         where TId : notnull, IActorId
         where TState : class, IActorState
     {
         var constructorInfo = typeof(TActor).GetConstructor([typeof(TId), typeof(TState)])
             ?? throw new InvalidOperationException($"Actor 类型 {typeof(TActor).Name} 缺少标准构造函数 ({typeof(TId).Name}, {typeof(TState).Name}?)");
         var actorGroup = GetGroup<TId, TState>();
-        actorGroup.SetContextFactory((actorId, initialState) =>
+        actorGroup.SetActorFactory((actorId, actorState) =>
         {
-            return (TActor)constructorInfo.Invoke([actorId, initialState]);
+            return (TActor)constructorInfo.Invoke([actorId, actorState]);
         });
         return new ActorBinder<TActor, TId, TState>(actorGroup);
     }
 
-    /// <summary>返回直接使用基类 ActorContext 的消息注册器</summary>
-    public ActorBinder<ActorContext<TId, TState>, TId, TState> Serve<TId, TState>()
+    /// <summary>返回直接使用基类 Actor 的消息注册器</summary>
+    public ActorBinder<Actor<TId, TState>, TId, TState> Serve<TId, TState>()
         where TId : notnull, IActorId
         where TState : class, IActorState
     {
-        return new ActorBinder<ActorContext<TId, TState>, TId, TState>(GetGroup<TId, TState>());
+        return new ActorBinder<Actor<TId, TState>, TId, TState>(GetGroup<TId, TState>());
     }
 
     /// <summary>同步等待式调用（内部通过 TaskCompletionSource 回传；不存在或已关闭返回 null）</summary>
