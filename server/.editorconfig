@@ -16,5 +16,5 @@ csharp_style_expression_bodied_accessors = false:warning
 csharp_style_expression_bodied_lambdas = true:suggestion
 csharp_style_expression_bodied_local_functions = false:warning
 
-[Cfg/Gen/*.cs]
+[Common/Cfg/Gen/*.cs]
 generated_code = true

@@ -12,7 +12,7 @@ if "%LUBAN_DLL%"=="" (
 )
 
 set "SERVER_DATA_OUT=%REPO_ROOT%\server\Common\Resources\config\json"
-set "SERVER_CODE_OUT=%REPO_ROOT%\server\Cfg\Gen"
+set "SERVER_CODE_OUT=%REPO_ROOT%\server\Common\Cfg\Gen"
 set "CLIENT_DATA_OUT=%REPO_ROOT%\client_vue\src\config\json"
 set "CLIENT_CODE_OUT=%REPO_ROOT%\client_vue\src\config\gen"
 
@@ -39,7 +39,7 @@ if errorlevel 1 (
 
 if "%USE_DOCKER%"=="0" (
     pushd "%EXCEL_ROOT%"
-    echo [Luban] 1/2 正在使用本机 .NET 8 导出服务端 JSON 数据与 C# 配置代码（server/Cfg/Gen）...
+    echo [Luban] 1/2 正在使用本机 .NET 8 导出服务端 JSON 数据与 C# 配置代码（server/Common/Cfg/Gen）...
     dotnet "%LUBAN_DLL%" ^
         -t server ^
         -c cs-dotnet-json ^
@@ -73,7 +73,7 @@ if "%USE_DOCKER%"=="0" (
         dotnet /workspace/excel/Tools/Luban/Luban.dll ^
         -t server -c cs-dotnet-json -d json --conf /workspace/excel/luban.conf ^
         -x outputDataDir=/workspace/server/Common/Resources/config/json ^
-        -x outputCodeDir=/workspace/server/Cfg/Gen
+        -x outputCodeDir=/workspace/server/Common/Cfg/Gen
     if errorlevel 1 (
         echo [ERROR] Docker 服务端配置导出失败
         exit /b 1

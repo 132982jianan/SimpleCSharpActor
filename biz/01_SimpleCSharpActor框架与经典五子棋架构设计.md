@@ -14,11 +14,11 @@
 | 维度 | 共识内容 |
 | --- | --- |
 | **核心框架** | 自研基于 `.NET 8` + `System.Threading.Channels` 的组合式 Protobuf Actor 框架，1:1 对齐 `SimpleRustActor` 的 `ActorId / ActorState / ActorContext / ActorGroup / ActorManager` 与 `ProtoSpawn / ProtoRequest / ProtoRequestSpawn`、`CallProto / PostProto / BroadcastProto / FinalizeProto` 语义，并内置**同 Actor 自调用死锁防呆检测** |
-| **依赖注入与分层** | 自研轻量声明式 `[Inject]` 容器（`DiContainer`）：各节点 `XxxStart` 显式注册 Bean / `IService` / `IActorHandler`，启动期通过反射一次性完成 `[Inject]` 字段/属性注入与完整性强校验（原生支持 Service 间循环依赖 + 三阶段生命周期 + 独立 `Server.Tests` DI 装配单测）；严格遵循 `Handler -> Service -> Manager / ProtoManager` 分层 |
+| **依赖注入与分层** | 自研轻量声明式 `[Inject]` 容器（`DiContainer`）：各节点 `XxxStart` 显式注册 Bean / `IService` / `IActorHandler`，启动期通过反射一次性完成 `[Inject]` 字段/属性注入与完整性强校验（原生支持 Service 间循环依赖 + 三阶段生命周期）；严格遵循 `Handler -> Service -> Manager / ProtoManager` 分层 |
 | **五类节点拓扑** | `portal`（入口服）、`game`（逻辑与接入服，默认 2 节点）、`center`（匹配与房间路由服，唯一）、`room`（纯内存五子棋对局服，默认 2 节点）、`insight`（分布式逻辑时钟 / 集群巡检 / 热重载运维服，唯一），共享统一可执行入口按 `--kind` / `--id` 启动 |
 | **基础设施栈** | `qingpan/rnacos:stable`（Rust 版 Nacos，gRPC `:9848` + HTTP `:8848` + Web `:10848`）、`MongoDB 5.0.14`、`Redis 7.0.15`、Docker Compose 10 容器一键有序启停 |
 | **核心业务闭环** | 登录 / 1 服选服 / 跨服 MongoDB 原子占位互踢与 1 分钟失联自动释放；五子棋 15×15 无禁手匹配与退豆守恒、落子、认输、求和、纯内存断线不判负且支持跨 Game 无感重连、房间聊天（近 50 条）、72 逻辑小时终局棋谱回放；玩家欢乐豆（初始 1000）与竞技积分（初始 1000）；双维度排行榜（积分榜 / 豆子榜，Redis ZSet 同分先达优先）；商城（免费每日领豆 + 模拟购豆，按 `Asia/Shanghai` 逻辑日限购） |
-| **1:1 自包含生态** | `server/`（`SimpleCSharpActor.sln` 10 项目含独立 C# `Robot` 8 场景验收 CLI 与 `Server.Tests`）、`protobuf/`（客户端 8 份 + 内部 RPC 5 份协议 + `导出协议.bat`）、`excel/`（自包含 Luban 4.11.0，导出 `cs-dotnet-json` + `typescript-json`）、`client_vue/`（Vue 3 五子棋联调玩家端）、`server/insight_web/`（Vue 3 分布式运维台）、`deploy/`（Docker 构建运行、`.env` 强校验、`start.bat` / `stop.bat`） |
+| **1:1 自包含生态** | `server/`（`SimpleCSharpActor.sln` 8 项目含独立 C# `Robot` 8 场景验收 CLI）、`protobuf/`（客户端 8 份 + 内部 RPC 5 份协议 + `导出协议.bat`）、`excel/`（自包含 Luban 4.11.0，导出 `cs-dotnet-json` + `typescript-json`）、`client_vue/`（Vue 3 五子棋联调玩家端）、`server/insight_web/`（Vue 3 分布式运维台）、`deploy/`（Docker 构建运行、`.env` 强校验、`start.bat` / `stop.bat`） |
 
 ### 1.2 明确排除（Out of Scope）
 
@@ -54,7 +54,7 @@
 | Actor 实例注册表 | `ActorGroup<Id, S>`（`DashMap<Id, ActorHandle>` + `AtomicBool` 停服拒建标志） | `ActorGroup<TId, TState>`（`ConcurrentDictionary<TId, ActorHandle>` + `Volatile`/`Interlocked` 停服拒建标志 + 原子建盒锁） | 利用 `ConcurrentDictionary` 原子 CAS / 分桶锁确保同 `ActorId` 全局单实例、杜绝并发双建 |
 | Actor 消息原语 | `proto_spawn` / `proto_request` / `proto_request_spawn` + `actor_fn!` 宏 | `ProtoSpawn<TAsk, TAnswer>` / `ProtoRequest<TAsk, TAnswer>` / `ProtoRequestSpawn<TAsk, TAnswer>`（强类型 `Func<ActorContext<TId, TState>, TAsk, Task<TAnswer>>` 委托） | 零样板宏依赖；启动期反射校验 `TAsk` 以 `Ask` 结尾、`TAnswer` 以 `Answer` 结尾，禁止同组重复注册 |
 | Actor 调用原语 | `call_proto`（`oneshot`）/ `post_proto` / `broadcast_proto` / `finalize_proto` | `CallProtoAsync`（`TaskCompletionSource<object>`）/ `PostProto` / `BroadcastProto` / `FinalizeProtoAsync` | 额外内置**同 Actor 自调用检测**（通过 `AsyncLocal` 检查当前执行中的 `(GroupType, ActorId)`，若 `CallProtoAsync` 自身立即抛异常阻断死锁） |
-| 依赖注入与生命周期 | 自研 `di::Container` + `#[derive(Injectable)]` + `#[inject]` + `Service` 三阶段生命周期 | 自研 `DiContainer` + `[Inject]` 字段/属性特性 + `IService`（`Order / OnInitAsync / OnAfterInitAsync / OnShutdownAsync`）+ `IActorHandler` | 各节点 `XxxStart` 集中 `Provide / ProvideService / ProvideActorHandler`；启动期一次性反射注入并强校验零缺失零重复；原生支持 Service 循环依赖；配套 `Server.Tests/DiWiringTests.cs` 独立校验五类节点完整装配 |
+| 依赖注入与生命周期 | 自研 `di::Container` + `#[derive(Injectable)]` + `#[inject]` + `Service` 三阶段生命周期 | 自研 `DiContainer` + `[Inject]` 字段/属性特性 + `IService`（`Order / OnInitAsync / OnAfterInitAsync / OnShutdownAsync`）+ `IActorHandler` | 各节点 `XxxStart` 集中 `Provide / ProvideService / ProvideActorHandler`；启动期一次性反射注入并强校验零缺失零重复；原生支持 Service 循环依赖 |
 
 ### 3.2 集群发现、跨进程 gRPC 与网络接入
 
@@ -77,7 +77,7 @@
 | Redis 缓存层 | `redis 0.27` + `RedisKey` 枚举 + `RedisManager` | **`StackExchange.Redis`**（多路复用 `IConnectionMultiplexer`）+ `RedisKeyDef`（启动查重）+ `RedisManager` | **硬性对齐**：业务层严禁使用 Redis 分布式锁与 Lua 脚本；`SET NX EX` 仅限 `GameTimeOffsetManager` 运维调时 |
 | 分布式发号器 | `IdService`（`DbGlobal.seq` 原子自增 + `PlayerId` 分区码）+ `IdGroup`（64 位内存发号） | `IdService`（`Db.DbGlobal.IncAsync` + 相同 `PlayerId` 编码公式）+ `IdGroup`（`Interlocked.Increment` 64 位发号：`[10bit group \| 41bit ts \| 12bit seq]`） | 保障玩家 ID、房间 ID、回放 ID 跨重启严格不复用；会话 ID 与房聊 ID 零 DB 往返 |
 | 分层配置加载 | `ConfigLoader`（`serde_yaml`：Env > Nacos > `../conf/` > 内置兜底） | `ConfigLoader`（**`YamlDotNet`**：Env > Nacos > `../conf/` > `conf/` > 嵌入式资源 `EmbeddedResource` 兜底） | `nacos.yml` 本地读取，其余 `net.yml` / `mongo.yml` / `redis.yml` 优先拉取 Nacos 并自动发布默认模板 |
-| Luban 策划表与热重载 | `Luban 4.11.0`（`-c rust-json`）+ `ConfigService` + `ConfigManager` + `ArcSwap` | `Luban 4.11.0`（**`-c cs-dotnet-json`**，基于 .NET 内置 `System.Text.Json`，零第三方 JSON 依赖）+ `ConfigService` + `ConfigManager`（`SemaphoreSlim(1,1)` + 原子解析失败回滚）+ `IConfigModule`（`Volatile` 不可变快照） | `excel/导出配置.bat` 优先直接调用本机已装 `.NET 8` 运行自包含 `Luban.dll`（无 .NET 8 时自动降级 Docker），一键同步导出 `server/Cfg` 与 `client_vue/src/config` |
+| Luban 策划表与热重载 | `Luban 4.11.0`（`-c rust-json`）+ `ConfigService` + `ConfigManager` + `ArcSwap` | `Luban 4.11.0`（**`-c cs-dotnet-json`**，基于 .NET 内置 `System.Text.Json`，零第三方 JSON 依赖）+ `ConfigService` + `ConfigManager`（`SemaphoreSlim(1,1)` + 原子解析失败回滚）+ `IConfigModule`（`Volatile` 不可变快照） | `excel/导出配置.bat` 优先直接调用本机已装 `.NET 8` 运行自包含 `Luban.dll`（无 .NET 8 时自动降级 Docker），一键同步导出 `server/Common/Cfg/Gen` 与 `client_vue/src/config` |
 | 进程内事件总线 | `EventService`（同 Actor 任务内顺序 `.await`，防重复订阅，支持错误隔离） | `EventService`（按事件类型注册强类型 `Func<TEvent, Task>`，在同一 `PlayerActor` 循环内顺序 `await`，防重复订阅，支持 `OnListenerFailure` 隔离） | 不跨线程，不破坏 Actor 串行语义；支撑登录初始化、模块同步、跨天刷新解耦 |
 | 分布式逻辑时钟 | `GameClock`（`AtomicI64` 偏移 + `Asia/Shanghai` + `tokio::sync::watch` 合并唤醒） | `GameClock`（`Interlocked.Read/Exchange` 偏移 + `TimeZoneInfo` `Asia/Shanghai` + `Channel` DropOldest 合并通知 + `IGameTimeListener`） | 常规调时禁止回退，Insight 重置清零偏移；物理时钟仅用于耗时监控、连接超时与跨服 1 分钟过期占位 |
 | 日志与全链路追踪 | `tracing` + `tracing-appender` + `MsgLog` + `tokio::task_local! CALL_ORIGIN` | **`Serilog`**（`Serilog.Sinks.Console` + `Serilog.Sinks.File` 按天滚动至 `../logs/<processName>.log`）+ `MsgLog` 分类（`client_msg`/`http_msg`/`rpc_msg`/`actor_msg`）+ `AsyncLocal<string> CallOrigin` Enricher | 在 Actor 循环、HTTP 中间件、gRPC `x-source-origin` 与 `Cluster.Post*` 之间全自动透传调用源 |
@@ -118,15 +118,15 @@ SimpleCSharpActor/
 │   │   ├── center_rpc.proto                       # Center 节点 RPC（匹配/取消、断线重连路由查询、房间路由登记/销毁）
 │   │   └── gomoku_room_rpc.proto                  # Room 节点五子棋 RPC（建房、重连、离线、落子、认输、求和、房聊）
 │   └── 导出协议.bat                                # 导出 protobuf/client/*.proto 为静态 TS/JS 至 client_vue/src/proto/
-├── server/                                        # .NET 8 多项目 Solution（10 项目）
+├── server/                                        # .NET 8 多项目 Solution（8 项目，Common 为唯一公共父工程）
 │   ├── SimpleCSharpActor.sln                      # 解决方案入口
 │   ├── Directory.Build.props                      # 统一 TargetFramework=net8.0、Nullable=enable、ImplicitUsings、编码告警策略
 │   ├── Directory.Packages.props                   # 集中式 NuGet 包版本管理（Central Package Management）
-│   ├── Cfg/                                       # [1] Luban -c cs-dotnet-json 导出的强类型策划配置类库
-│   ├── Common/                                    # [2] 公共内核类库（CommonStart.cs 为根唯一启动入口）
+│   ├── Common/                                    # [1] 唯一底层公共内核类库（CommonStart.cs 为根唯一启动入口）
 │   │   ├── Common.csproj                          # 引用 Grpc.Tools 直接编译 ../../protobuf/{client,rpc}/*.proto
 │   │   ├── CommonStart.cs                         # 10 步统一初始化 + 逆序优雅停机
 │   │   ├── Actor/                                 # 组合式 Channel+Task Protobuf Actor 核心框架
+│   │   ├── Cfg/                                   # Luban -c cs-dotnet-json 导出的强类型策划配置（Gen/ 与 Runtime/）
 │   │   ├── Config/                                # ConfigLoader / NetConfig / Nacos/Mongo/Redis YAML
 │   │   ├── Context/                               # NodeContext / NodeKind / NodeId / NodeInfo
 │   │   ├── Db/                                    # MongoDB 独立集合文档（DbAccount/DbPlayer/DbGomokuReplay/DbGlobal）
@@ -152,9 +152,9 @@ SimpleCSharpActor/
 │   │   │   ├── Room/                              # RoomConfigModule
 │   │   │   └── Shop/                              # ShopConfigModule
 │   │   └── Resources/                             # EmbeddedResource 默认 conf/*.yml 与 config/json/*.json 兜底
-│   ├── Portal/                                    # [3] Portal 入口服类库（根唯一 PortalStart.cs）
+│   ├── Portal/                                    # [2] Portal 入口服类库（根唯一 PortalStart.cs）
 │   │   └── Modules/Game/                          # GameRouteService + Controller/(GameAddressController, HealthController)
-│   ├── Game/                                      # [4] Game 接入与玩家逻辑服类库（根唯一 GameStart.cs）
+│   ├── Game/                                      # [3] Game 接入与玩家逻辑服类库（根唯一 GameStart.cs）
 │   │   ├── ClientMessage/                         # IPlayerRequestHandler / PlayerRequestRegistry
 │   │   ├── Net/                                   # GameWsServer / GameClientConnection
 │   │   ├── Rpc/                                   # GameRpcImpl
@@ -168,24 +168,23 @@ SimpleCSharpActor/
 │   │       ├── Rank/                              # RankService / Manager/(RankManager, RankProtoManager) / Handler/(RankList)
 │   │       ├── Chat/                              # ChatService / Manager/(ChatManager, ChatProtoManager) / Handler/(ChatHistory, ChatSend)
 │   │       └── Gomoku/                            # GomokuService / Manager/(Match, Play, Settle, Replay, Proto) / Handler/(8个)
-│   ├── Center/                                    # [5] Center 匹配与路由服类库（根唯一 CenterStart.cs）
+│   ├── Center/                                    # [4] Center 匹配与路由服类库（根唯一 CenterStart.cs）
 │   │   ├── Rpc/                                   # CenterRpcImpl
 │   │   └── Modules/
 │   │       ├── ActorHandler/                      # GomokuMatchActorHandler / GomokuRoomMgrActorHandler
 │   │       ├── GomokuMatch/                       # GomokuMatchService / Actor/(3文件) / Manager/
 │   │       └── GomokuRoomMgr/                     # GomokuRoomMgrService / Actor/(3文件) / Manager/(含 72h 过期清理)
-│   ├── Room/                                      # [6] Room 五子棋对局服类库（根唯一 RoomStart.cs）
+│   ├── Room/                                      # [5] Room 五子棋对局服类库（根唯一 RoomStart.cs）
 │   │   ├── Rpc/                                   # GomokuRoomRpcImpl
 │   │   └── Modules/
 │   │       ├── ActorHandler/                      # GomokuRoomActorHandler
 │   │       └── Gomoku/                            # GomokuRoomService / Actor/(3文件) / Manager/ / Model/(GomokuBoard)
-│   ├── Insight/                                   # [7] Insight 运维服类库（根唯一 InsightStart.cs）
+│   ├── Insight/                                   # [6] Insight 运维服类库（根唯一 InsightStart.cs）
 │   │   └── Modules/
 │   │       ├── Cluster/                           # ClusterInspectService + Controller/(ClusterNodesController, ReloadConfigController)
 │   │       └── GameTime/                          # InsightTimeService + Controller/(GetTime, UpdateTime, ResetTime)
-│   ├── Server/                                    # [8] 聚合统一可执行入口（Program.cs 解析 --kind / --id，注册 SIGTERM/SIGINT）
-│   ├── Robot/                                     # [9] 独立加密 WS 8 大场景端到端验收机器人 CLI（不混入业务节点发布包）
-│   ├── Server.Tests/                              # [10] xUnit 单元测试（DiWiringTests 五节点装配校验、Actor 并发与自调用测试、GomokuBoard 判胜测试、CryptSession 编解码测试）
+│   ├── Server/                                    # [7] 聚合统一可执行入口（Program.cs 解析 --kind / --id，注册 SIGTERM/SIGINT）
+│   ├── Robot/                                     # [8] 独立加密 WS 8 大场景端到端验收机器人 CLI（不混入业务节点发布包）
 │   └── insight_web/                               # Vue 3 + Vite + TypeScript 分布式时钟与集群巡检前端
 ├── client_vue/                                    # Vue 3 + Vite + TypeScript + Pinia 五子棋游戏客户端（联调基线）
 └── deploy/                                        # 全 Docker 构建与 Compose 一键启停目录
@@ -301,7 +300,7 @@ flowchart LR
   - 定义 `[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)] public sealed class InjectAttribute : Attribute;`；
   - 各节点唯一入口 `XxxStart.RegisterBeans(DiContainer container)` 显式调用 `Provide` / `ProvideService` / `ProvideActorHandler` 注册全部单例（重复注册立即抛异常）；
   - `container.InjectAllAndValidate()` 扫描所有已注册 Bean（及 `PlayerRequestRegistry` 中的 17 个客户端 Handler）带有 `[Inject]` 的字段与属性，从容器按类型解析并赋值；若存在任何未注册依赖，一次性汇总全部缺失项并抛出异常阻断启动；
-  - **原生支持循环依赖**（因为所有实例先构造入池，第二阶段统一反射填充字段引用），同时提供 `Server.Tests/DiWiringTests.cs` 独立单元测试，在不连接 DB/Nacos 的情况下一键校验 `Portal / Game / Center / Room / Insight` 全部 5 类节点的依赖图与 17 个客户端协议绑定完整性。
+  - **原生支持循环依赖**（因为所有实例先构造入池，第二阶段统一反射填充字段引用），并在启动期校验全部 5 类节点的依赖图与 17 个客户端协议绑定完整性。
 - **严格分层规范**：
   - `Handler`：17 个客户端上行协议处理器基于泛型 `IPlayerRequestHandler<TReq>`，**仅保留单行路由调用**到对应 `XxxService`；
   - `Service`：领域根唯一入口（实现 `IService`），承载对外编排与跨模块协调，方法短小清晰；
@@ -430,7 +429,7 @@ flowchart LR
    - 编写 Actor 并发/排空/自调用测试与 `CryptSession` 交叉加解密单测。
 3. **Phase 3：五类业务节点与五子棋全闭环**
    - 实现 `Portal`、`Insight`、`Center`（`GomokuMatchActor` / `GomokuRoomMgrActor` / 过期棋谱清理）、`Room`（`GomokuRoomActor` / `GomokuBoard` / 房聊 / 重连 / 结算 / 棋谱归档）与 `Game`（`SessionActor` / `AccountActor` / `PlayerActor` / 商城 / 双榜 / 五子棋与房聊转发）；
-   - 通过 `Server.Tests/DiWiringTests.cs` 五类节点完整 DI 与 17 协议绑定校验。
+   - 在节点启动期完成五类节点完整 DI 与 17 协议绑定校验。
 4. **Phase 4：全栈端到端验收（`Robot` + `client_vue` + `insight_web`）**
    - 搭建 `client_vue/` 与 `server/insight_web/`，编写 C# `Robot` 加密 WS 验收 CLI，在 10 容器 Docker 集群下一次性跑通全部 **8 大验收场景**：
      1. Portal `/health` 就绪检查（`centerCount=1, roomCount=2, gameCount=2`）与双 Game 轮询寻址；

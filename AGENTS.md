@@ -33,7 +33,7 @@
 
 ## 5. 协议、配置与部署纪律
 
-- 客户端请求 `Req` 奇数、`Resp`/`Push` 偶数，无通用 `MsgErrorPush`；新增奇数请求必须在 `GameStart` 绑定并在 `Server.Tests/DiWiringTests.cs` 通过全量装配校验。
+- 客户端请求 `Req` 奇数、`Resp`/`Push` 偶数，无通用 `MsgErrorPush`；新增奇数请求必须在 `GameStart` 绑定并在启动期通过 `PlayerRequestRegistry` 与 `DiContainer` 全量装配校验。
 - 所有脚本零本机绝对路径；`deploy/.env` 强校验全部镜像与端口变量，严禁硬编码默认值。
 
 ## 6. 全称语义化 camelCase 命名规范（禁止晦涩缩写）

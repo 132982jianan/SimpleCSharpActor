@@ -10,8 +10,7 @@
   - 完整对齐 `ProtoSpawn` / `ProtoRequest` / `ProtoRequestSpawn`、`CallProtoAsync` / `PostProto` / `BroadcastProto` / `FinalizeProtoAsync` 原语与停服邮箱排空。
 - **自研声明式 `[Inject]` 容器与严格分层**：
   - 支持 Service 间循环依赖、启动期一次性反射注入与零缺失/零重复强校验；
-  - 严格遵循 `Handler -> Service -> Manager / ProtoManager` 分层，启动期遍历 `enum MsgId` 强校验全部 17 个客户端奇数请求号零重复、零遗漏；
-  - 配套 `Server.Tests/DiWiringTests.cs` 单元测试校验全部 5 类节点依赖图。
+  - 严格遵循 `Handler -> Service -> Manager / ProtoManager` 分层，启动期遍历 `enum MsgId` 强校验全部 17 个客户端奇数请求号零重复、零遗漏。
 - **五类节点微服务集群与端口自增**：
   - `portal` (`:20000` / `:21000`)、`game1-2` (`:20100-20101` / `:21200-21201`)、`center` (`:21300`)、`room1-2` (`:21400-21401`)、`insight` (`:20900` / `:21500`)，共享统一入口 `Server.dll --kind=<kind> --id=<id>`，依托 `rnacos` 实现服务发现与水平扩展。
 - **全链路加密长连接 + 显式 gRPC + 生产级五子棋闭环**：
@@ -59,15 +58,6 @@ cd client_vue && npm install && npm run dev
 
 # 分布式运维控制台（默认 :5174）
 cd server/insight_web && npm install && npm run dev
-```
-
-### 4. 运行单元测试
-
-```bat
-docker run --rm -v "%cd%:/workspace" ^
-  -v simple_csharp_actor_nuget_cache:/root/.nuget/packages ^
-  -w /workspace/server mcr.microsoft.com/dotnet/sdk:8.0 ^
-  dotnet test Server.Tests/Server.Tests.csproj
 ```
 
 ## 架构文档
