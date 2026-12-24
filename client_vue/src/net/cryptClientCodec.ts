@@ -1,7 +1,7 @@
 import forge from 'node-forge'
 
 /**
- * 与 Rust 服务端 CryptSession 字节级对齐的客户端混合加密与 varint32 编解码器：
+ * 与 C# (.NET 8) 服务端 CryptSession 字节级对齐的客户端混合加密与 varint32 编解码器：
  * 1. 生成 1024-bit RSA 密钥对，导出 X.509 SPKI DER 公钥附加 varint32 包头发送至 Game；
  * 2. 收到服务端首包后以 RSAES-PKCS1-V1_5 解密获得 16 字节 AES-128 密钥；
  * 3. 握手完成后全帧采用 AES-128-ECB-PKCS5Padding 加解密并附加 varint32 长度前缀。

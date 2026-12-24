@@ -22,7 +22,7 @@ function onSubmit() {
 <template>
   <div class="login-page">
     <div class="login-card">
-      <div class="brand-badge">SimpleRustActor · Tokio Actor 集群</div>
+      <div class="brand-badge">SimpleCSharpActor · .NET 8 Actor 集群</div>
       <h1 class="brand-title">清风棋亭 · 经典五子棋</h1>
       <p class="brand-sub">RSA/AES 加密长连接 · {{ boardLabel }} 无禁手 · 跨服无感重连</p>
 
